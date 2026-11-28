@@ -1,7 +1,13 @@
 import math
 import re
+from typing import Optional
 
-from schemas import GeminiTopicSegmentationOutput, VectorChunk, WordTimestamp
+from schemas import (
+    GeminiTopicSegmentationOutput,
+    ScreenTextEvent,
+    VectorChunk,
+    WordTimestamp,
+)
 
 
 def _format_embedding_text(
@@ -40,7 +46,6 @@ def _resolve_topic_start_time(
     if len(quote_tokens) < 3:
         return reported_start
 
-    # Try full quote first, then shorter prefixes (down to 4 words) in case of minor punctuation/contraction drift
     lengths_to_try = [len(quote_tokens)]
     for fallback_len in (5, 4):
         if len(quote_tokens) > fallback_len:
@@ -71,7 +76,6 @@ def _find_sentence_boundary_index(
     if min_idx >= n:
         return n
 
-    # Account for 2-decimal rounding in the prompt (e.g. 2816.086 -> 2816.09)
     raw_idx = n
     for i in range(min_idx, n):
         if words[i].start >= target_time - 0.015:
@@ -101,7 +105,6 @@ def _split_words_by_sentence(
     if not topic_words or len(topic_words) <= max_words:
         return [topic_words]
 
-    # Group into sentences
     sentences: list[list[WordTimestamp]] = []
     current: list[WordTimestamp] = []
     for w in topic_words:
@@ -112,7 +115,6 @@ def _split_words_by_sentence(
     if current:
         sentences.append(current)
 
-    # Balance target size across the minimum needed parts (avoids tiny orphan tail chunks)
     num_parts = math.ceil(len(topic_words) / max_words)
     target = math.ceil(len(topic_words) / num_parts)
 
@@ -149,14 +151,16 @@ def build_topic_chunks(
     words: list[WordTimestamp],
     analysis: GeminiTopicSegmentationOutput,
     include_words_in_chunks: bool = False,
-    max_words_per_chunk: int = 600,
+    max_words_per_chunk: int = 750,
+    screen_text_events: list[ScreenTextEvent] | None = None,
+    source_url: Optional[str] = None,
 ) -> list[VectorChunk]:
-    """Assign ground-truth ElevenLabs words into Gemini topic boundaries."""
+    """Assign ground-truth STT words into Gemini topic boundaries."""
     chunks: list[VectorChunk] = []
     if not analysis.topics:
         return chunks
 
-    # Ground each topic's start_time against verbatim words before sorting
+    events = screen_text_events or []
     word_norms = [_norm(w.word) for w in words]
     resolved_topics = [
         (
@@ -172,7 +176,6 @@ def build_topic_chunks(
     ]
     resolved_topics.sort(key=lambda item: item[0])
 
-    # Precompute contiguous, sentence-snapped word slice indices
     boundaries: list[int] = [0]
     for idx in range(len(resolved_topics) - 1):
         next_start = resolved_topics[idx + 1][0]
@@ -201,6 +204,10 @@ def build_topic_chunks(
             exact_end = round(part_words[-1].end, 3) if part_words else round(min(span_end, duration_seconds), 3)
             transcript = " ".join(w.word for w in part_words).strip()
             speakers = sorted({w.speaker_id for w in part_words if w.speaker_id})
+            chunk_screen_texts = [
+                ev.text for ev in events
+                if ev.end_time >= exact_start and ev.start_time <= exact_end
+            ]
 
             chunk_id = (
                 f"{video_id}_topic_{topic_idx}"
@@ -224,6 +231,7 @@ def build_topic_chunks(
                     metadata={
                         "video_id": video_id,
                         "filename": filename,
+                        "source_url": source_url,
                         "chunk_type": "topic",
                         "topic": t.topic,
                         "topic_index": topic_idx,
@@ -232,6 +240,7 @@ def build_topic_chunks(
                         "start_time": exact_start,
                         "end_time": exact_end,
                         "speakers": speakers,
+                        "screen_texts": chunk_screen_texts,
                     },
                 )
             )

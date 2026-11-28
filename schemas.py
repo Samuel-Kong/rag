@@ -9,6 +9,19 @@ class WordTimestamp(BaseModel):
     speaker_id: Optional[str] = None
 
 
+class ScreenTextEvent(BaseModel):
+    """Deduplicated on-screen text (slides, scripture, lower-thirds) captured by local CV/OCR."""
+    start_time: float
+    end_time: float
+    text: str
+
+
+class VideoChapter(BaseModel):
+    title: str
+    start_time: float
+    end_time: float
+
+
 class VectorChunk(BaseModel):
     """Ready-to-embed topic unit for vector databases."""
     chunk_id: str
@@ -29,9 +42,13 @@ class VectorChunk(BaseModel):
 class VideoIngestionResponse(BaseModel):
     video_id: str
     filename: str
+    source_url: Optional[str] = None
+    title: Optional[str] = None
     duration_seconds: float
-    frame_interval_seconds: float
+    stt_backend: str = ""
+    frame_interval_seconds: Optional[float] = None
     frames_extracted: int
+    screen_text_events: list[ScreenTextEvent] = Field(default_factory=list)
     whole_video_summary: str
     visual_overview: str
     full_transcript: str
@@ -46,7 +63,7 @@ class GeminiTopicSegment(BaseModel):
     start_time: float = Field(description="Exact start timestamp in seconds from the provided word timestamps.")
     end_time: float = Field(description="Exact end timestamp in seconds from the provided word timestamps.")
     summary: str = Field(description="Concise topic summary combining transcript and sampled frames.")
-    visual_context: str = Field(description="Visual details seen in the frames during this topic (slides, UI, text, actions).")
+    visual_context: str = Field(description="Visual details seen in the frames/OCR during this topic (slides, scripture, UI, text, actions).")
 
 
 class GeminiTopicSegmentationOutput(BaseModel):
@@ -54,9 +71,11 @@ class GeminiTopicSegmentationOutput(BaseModel):
     visual_overview: str
     topics: list[GeminiTopicSegment]
 
+
 class BatchFailedItem(BaseModel):
     video_id: str
     filename: str
+    source_url: Optional[str] = None
     stage: str
     error: str
 
@@ -70,3 +89,15 @@ class BatchIngestionResponse(BaseModel):
     saved_json_path: Optional[str] = None
     results: list[VideoIngestionResponse] = Field(default_factory=list)
     errors: list[BatchFailedItem] = Field(default_factory=list)
+
+
+# --- JSON Request Models for URL Batch Ingestion ---
+
+class ProcessBatchUrlsRequest(BaseModel):
+    urls: list[str] = Field(..., min_length=1)
+    max_workers: int = Field(default=4, ge=1, le=16)
+    max_frames_per_hour: int = Field(default=50, ge=5, le=180)
+    enable_ocr: bool = Field(default=True)
+    diarize: bool = Field(default=False)
+    include_words_in_chunks: bool = Field(default=False)
+    use_gemini_batch_api: bool = Field(default=True)
