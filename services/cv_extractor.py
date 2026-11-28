@@ -479,7 +479,7 @@ def extract_smart_frames_and_ocr(
     if cfg.enable_ocr and ocr_candidates:
         use_cuda = _ocr_should_use_cuda()
         env_workers = int(os.getenv("CV_OCR_WORKERS", "0"))
-        workers = cfg.ocr_workers or env_workers or (1 if use_cuda else min(4, max(1, (os.cpu_count() or 2) // 2)))
+        workers = cfg.ocr_workers or env_workers or (1 if use_cuda else min(3, max(1, (os.cpu_count() or 2) // 4)))
         frames_ocr_checked = len(ocr_candidates)
 
         pbar = tqdm(

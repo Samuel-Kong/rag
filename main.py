@@ -412,10 +412,17 @@ def _execute_async_job_worker(
         # 3. Parallel CV/OCR + STT
         update_job_progress(job_id, stage=f"cv_ocr_and_stt ({stt_backend})", progress_percent=45)
         cv_config = CVConfig(enable_ocr=enable_ocr, max_frames_per_hour=max_frames_per_hour)
-        prepared_map, cv_errs = media.extract_visuals_batch(
-            valid_jobs, durations_by_id, cv_config, max_workers
-        )
-        stt_map, stt_errs = stt.transcribe_audio_batch(stt_inputs, diarize, max_workers)
+
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            fut_cv = pool.submit(
+                media.extract_visuals_batch, valid_jobs, durations_by_id, cv_config, max_workers
+            )
+            fut_stt = pool.submit(
+                stt.transcribe_audio_batch, stt_inputs, diarize, max_workers
+            )
+            prepared_map, cv_errs = fut_cv.result()
+            stt_map, stt_errs = fut_stt.result()
 
         # 4. Gemini Topic Analysis
         update_job_progress(job_id, stage="gemini_analysis", progress_percent=75)

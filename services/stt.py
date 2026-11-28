@@ -432,7 +432,7 @@ def transcribe_audio_batch(
     Accepts either `list[PreparedMedia]` or `list[tuple[video_id, audio_path]]`.
     """
     backend = get_active_stt_backend()
-    effective_workers = min(max_workers, 2) if backend in ("parakeet_onnx", "faster_whisper") else max_workers
+    effective_workers = 1 if backend in ("parakeet_onnx", "faster_whisper") else max_workers
 
     normalized: list[tuple[str, Path]] = [
         (item.video_id, item.audio_path) if isinstance(item, PreparedMedia) else item

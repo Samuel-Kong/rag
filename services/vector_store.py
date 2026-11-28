@@ -13,7 +13,10 @@ COLLECTION_NAME = "video_chunks"
 client = QdrantClient(path="./qdrant_db")
 
 # Free, fast 384-dim BGE embedder
-embed_model = TextEmbedding(model_name="BAAI/bge-small-en-v1.5")
+embed_model = TextEmbedding(
+    model_name="BAAI/bge-small-en-v1.5",
+    providers=["CPUExecutionProvider"],
+)
 
 
 def _init_collection():
