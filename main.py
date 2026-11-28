@@ -13,9 +13,6 @@ from services.progress import PipelineProgress
 
 load_dotenv()
 
-OUTPUTS_DIR = Path("outputs")
-OUTPUTS_DIR.mkdir(exist_ok=True)
-
 app = FastAPI(
     title="Video Topic-RAG Ingestion API",
     version="3.0.0",
@@ -28,7 +25,6 @@ async def process_video(
     frame_interval_seconds: float = Form(..., gt=0.5),
     diarize: bool = Form(default=True),
     include_words_in_chunks: bool = Form(default=False),
-    save_output_json: bool = Form(default=False),
 ):
     video_id = str(uuid.uuid4())
     filename = file.filename or "video.mp4"
@@ -82,7 +78,7 @@ async def process_video(
                 )
                 progress.set_detail(f"{len(chunks)} chunks ready")
 
-        response = VideoIngestionResponse(
+        return VideoIngestionResponse(
             video_id=video_id,
             filename=filename,
             duration_seconds=round(duration_seconds, 3),
@@ -93,12 +89,6 @@ async def process_video(
             full_transcript=full_transcript,
             chunks=chunks,
         )
-
-        if save_output_json:
-            out_path = OUTPUTS_DIR / f"{Path(filename).stem}_{video_id[:8]}.json"
-            out_path.write_text(response.model_dump_json(indent=2), encoding="utf-8")
-
-        return response
 
     except HTTPException:
         raise
@@ -119,7 +109,6 @@ async def process_batch(
         default=True,
         description="True = official Gemini Batch API (50% cheaper, async queue). False = fast multithreaded calls.",
     ),
-    save_output_json: bool = Form(default=True),
 ):
     """Multithreaded batch video ingestion: FFmpeg -> ElevenLabs STT -> Gemini Batch -> Vector Chunks."""
     batch_id = str(uuid.uuid4())[:8]
@@ -161,7 +150,14 @@ async def process_batch(
             max_workers,
         )
         for vid_id, err in ffmpeg_errs.items():
-            errors.append(BatchFailedItem(video_id=vid_id, filename=filename_by_id[vid_id], stage="ffmpeg", error=err))
+            errors.append(
+                BatchFailedItem(
+                    video_id=vid_id,
+                    filename=filename_by_id[vid_id],
+                    stage="ffmpeg",
+                    error=err,
+                )
+            )
 
         # 2. Multithreaded ElevenLabs STT batch
         stt_map, stt_errs = await asyncio.to_thread(
@@ -171,7 +167,14 @@ async def process_batch(
             max_workers,
         )
         for vid_id, err in stt_errs.items():
-            errors.append(BatchFailedItem(video_id=vid_id, filename=filename_by_id[vid_id], stage="elevenlabs_stt", error=err))
+            errors.append(
+                BatchFailedItem(
+                    video_id=vid_id,
+                    filename=filename_by_id[vid_id],
+                    stage="elevenlabs_stt",
+                    error=err,
+                )
+            )
 
         # 3. Gemini batch (official Batch API or fast multithreaded)
         gemini_inputs = [
@@ -194,7 +197,14 @@ async def process_batch(
             )
 
         for vid_id, err in gemini_errs.items():
-            errors.append(BatchFailedItem(video_id=vid_id, filename=filename_by_id.get(vid_id, "unknown"), stage="gemini", error=err))
+            errors.append(
+                BatchFailedItem(
+                    video_id=vid_id,
+                    filename=filename_by_id.get(vid_id, "unknown"),
+                    stage="gemini",
+                    error=err,
+                )
+            )
 
         # 4. Build vector chunks for every succeeded video
         results: list[VideoIngestionResponse] = []
@@ -223,8 +233,7 @@ async def process_batch(
                 )
             )
 
-        saved_path_str = None
-        response = BatchIngestionResponse(
+        return BatchIngestionResponse(
             batch_id=batch_id,
             total_files=len(files),
             succeeded=len(results),
@@ -233,13 +242,6 @@ async def process_batch(
             results=results,
             errors=errors,
         )
-
-        if save_output_json:
-            out_path = OUTPUTS_DIR / f"batch_{batch_id}.json"
-            out_path.write_text(response.model_dump_json(indent=2), encoding="utf-8")
-            response.saved_json_path = str(out_path.resolve())
-
-        return response
 
     finally:
         shutil.rmtree(temp_dir, ignore_errors=True)
