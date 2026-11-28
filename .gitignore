@@ -1,0 +1,7 @@
+/.env
+/batch_output.json
+/demo.mp4
+/marp.md
+/outputs
+/videoplayback.mp4
+/__pycache__
