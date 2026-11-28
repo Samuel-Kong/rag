@@ -6,3 +6,4 @@ elevenlabs>=1.14.0
 google-genai>=1.0.0
 python-dotenv>=1.0.1
 tqdm>=4.70.1
+imageio-ffmpeg
